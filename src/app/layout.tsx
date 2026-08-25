@@ -10,7 +10,7 @@ const geist = Geist({
 
 const title = 'Viewport — Interactive 3D Model Viewer';
 const description =
-  'Open GLB and self-contained glTF models in a fast, private browser-based viewer with camera controls, lighting environments, wireframe mode, and Draco support.';
+  'Open GLB and self-contained glTF models in a fast, private browser-based viewer with physically based lighting, realtime GI, wireframe mode, and Draco support.';
 
 function getMetadataBase(): URL {
   const deploymentUrl =

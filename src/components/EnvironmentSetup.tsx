@@ -7,11 +7,9 @@ interface EnvironmentSetupProps {
 }
 
 export default function EnvironmentSetup({ lightingId }: EnvironmentSetupProps) {
-  const envPreset = getEnvPreset(lightingId);
-
   return (
     <>
-      <DreiEnvironment preset={envPreset} background={false} />
+      <DreiEnvironment files="/environments/brown_photostudio_02_4k.hdr" background={false} />
       <ContactShadows
         position={[0, -1.8, 0]}
         opacity={0.5}
@@ -44,14 +42,4 @@ export default function EnvironmentSetup({ lightingId }: EnvironmentSetupProps) 
       </mesh>
     </>
   );
-}
-
-function getEnvPreset(lightingId: string): 'studio' | 'sunset' | 'night' | 'warehouse' | 'city' {
-  switch (lightingId) {
-    case 'studio': return 'studio';
-    case 'sunset': return 'sunset';
-    case 'neon': return 'night';
-    case 'warehouse': return 'warehouse';
-    default: return 'studio';
-  }
 }

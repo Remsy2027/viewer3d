@@ -16,6 +16,8 @@ export type QualityPreset =
 
 export interface PostProcessingSettings {
   enabled: boolean;
+  ssgiEnabled: boolean;
+  ssgiIntensity: number;
   ssaoEnabled: boolean;
   ssaoIntensity: number;
   bloomEnabled: boolean;
@@ -32,7 +34,7 @@ export interface PostProcessingSettings {
 export const DEFAULT_LIGHTING_SETTINGS: LightingSettings = {
   mode: 'day',
   sunEnabled: true,
-  sunIntensity: 2,
+  sunIntensity: 2.15,
   sunAzimuth: 218,
   sunElevation: 21.37,
 };
@@ -43,44 +45,50 @@ export const POST_PROCESSING_PRESETS: Record<
 > = {
   performance: {
     enabled: true,
+    ssgiEnabled: false,
+    ssgiIntensity: 0.18,
     ssaoEnabled: false,
-    ssaoIntensity: 0.35,
+    ssaoIntensity: 0.22,
     bloomEnabled: true,
-    bloomStrength: 0.04,
+    bloomStrength: 0.025,
     volumetricEnabled: false,
-    volumetricIntensity: 0.18,
+    volumetricIntensity: 0.14,
     antialiasingEnabled: true,
     sharpenEnabled: false,
-    sharpenStrength: 0.35,
-    exposure: 0.82,
+    sharpenStrength: 0.3,
+    exposure: 0.92,
     qualityPreset: 'performance',
   },
   smooth: {
     enabled: true,
+    ssgiEnabled: true,
+    ssgiIntensity: 0.22,
     ssaoEnabled: true,
-    ssaoIntensity: 0.42,
+    ssaoIntensity: 0.18,
     bloomEnabled: true,
-    bloomStrength: 0.055,
+    bloomStrength: 0.03,
     volumetricEnabled: false,
-    volumetricIntensity: 0.22,
+    volumetricIntensity: 0.16,
     antialiasingEnabled: true,
     sharpenEnabled: true,
-    sharpenStrength: 0.52,
-    exposure: 0.82,
+    sharpenStrength: 0.34,
+    exposure: 0.88,
     qualityPreset: 'smooth',
   },
   cinematic: {
     enabled: true,
+    ssgiEnabled: true,
+    ssgiIntensity: 0.3,
     ssaoEnabled: true,
-    ssaoIntensity: 0.55,
+    ssaoIntensity: 0.22,
     bloomEnabled: true,
-    bloomStrength: 0.085,
+    bloomStrength: 0.05,
     volumetricEnabled: true,
-    volumetricIntensity: 0.28,
+    volumetricIntensity: 0.2,
     antialiasingEnabled: true,
     sharpenEnabled: true,
-    sharpenStrength: 0.44,
-    exposure: 0.86,
+    sharpenStrength: 0.3,
+    exposure: 0.9,
     qualityPreset: 'cinematic',
   },
 };

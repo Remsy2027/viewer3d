@@ -27,16 +27,23 @@ interface PreparedModel {
 
 const LIGHT_TRANSMITTING_MATERIAL_NAME = /glass|window|pane/i;
 
-function isLightTransmittingMaterial(material: THREE.Material) {
-  const transmission =
-    'transmission' in material && typeof material.transmission === 'number'
-      ? material.transmission
-      : 0;
+function getTransmission(material: THREE.Material): number {
+  return 'transmission' in material && typeof material.transmission === 'number'
+    ? material.transmission
+    : 0;
+}
 
+function isGlassMaterial(material: THREE.Material): boolean {
   return (
-    transmission > 0.04 ||
-    (material.transparent && material.opacity < 0.95) ||
+    getTransmission(material) > 0.04 ||
     LIGHT_TRANSMITTING_MATERIAL_NAME.test(material.name)
+  );
+}
+
+function isLightTransmittingMaterial(material: THREE.Material) {
+  return (
+    isGlassMaterial(material) ||
+    (material.transparent && material.opacity < 0.95)
   );
 }
 
@@ -50,6 +57,25 @@ function prepareModel(source: THREE.Group): PreparedModel {
 
     if (isLightTransmittingMaterial(copy)) {
       copy.depthWrite = false;
+    }
+
+    if (isGlassMaterial(copy) && copy instanceof THREE.MeshStandardMaterial) {
+      const luminance =
+        copy.color.r * 0.2126 + copy.color.g * 0.7152 + copy.color.b * 0.0722;
+
+      copy.color.lerp(new THREE.Color(luminance, luminance, luminance), 0.85);
+      copy.metalness = 0;
+      copy.metalnessMap = null;
+      copy.roughness = Math.max(copy.roughness, 0.08);
+      copy.roughnessMap = null;
+      copy.envMapIntensity = Math.min(copy.envMapIntensity, 0.6);
+      copy.forceSinglePass = true;
+      copy.premultipliedAlpha = false;
+
+      if (copy instanceof THREE.MeshPhysicalMaterial) {
+        copy.attenuationColor.set(0xffffff);
+        copy.attenuationDistance = Infinity;
+      }
     }
 
     materials.add(copy);

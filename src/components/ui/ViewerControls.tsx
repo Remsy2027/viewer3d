@@ -1,29 +1,15 @@
 'use client';
 
-import { type CSSProperties, useEffect, useRef } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import type { EnvironmentPreset } from '@/lib/viewerConfig';
-
-interface EnvironmentOption {
-  id: EnvironmentPreset;
-  label: string;
-  color: string;
-}
+import { motion } from 'framer-motion';
 
 interface ViewerControlsProps {
-  envPreset: EnvironmentPreset;
-  envOptions: readonly EnvironmentOption[];
   wireframe: boolean;
   autoRotate: boolean;
-  showEnvSelector: boolean;
   isFullscreen: boolean;
   fullscreenSupported: boolean;
   isDefaultModel: boolean;
   isModelReady: boolean;
   isPreparing: boolean;
-  onEnvChange: (preset: EnvironmentPreset) => void;
-  onToggleEnvSelector: () => void;
-  onCloseEnvSelector: () => void;
   onToggleWireframe: () => void;
   onToggleAutoRotate: () => void;
   onResetCamera: () => void;
@@ -35,19 +21,13 @@ interface ViewerControlsProps {
 }
 
 export default function ViewerControls({
-  envPreset,
-  envOptions,
   wireframe,
   autoRotate,
-  showEnvSelector,
   isFullscreen,
   fullscreenSupported,
   isDefaultModel,
   isModelReady,
   isPreparing,
-  onEnvChange,
-  onToggleEnvSelector,
-  onCloseEnvSelector,
   onToggleWireframe,
   onToggleAutoRotate,
   onResetCamera,
@@ -57,45 +37,6 @@ export default function ViewerControls({
   fileName,
   fileSize,
 }: ViewerControlsProps) {
-  const environmentPanelRef = useRef<HTMLDivElement>(null);
-  const environmentButtonRef = useRef<HTMLButtonElement>(null);
-  const activeEnvironment = envOptions.find((option) => option.id === envPreset);
-
-  useEffect(() => {
-    if (!showEnvSelector) return;
-
-    const frame = window.requestAnimationFrame(() => {
-      environmentPanelRef.current
-        ?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
-        ?.focus();
-    });
-
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (
-        !environmentPanelRef.current?.contains(target) &&
-        !environmentButtonRef.current?.contains(target)
-      ) {
-        onCloseEnvSelector();
-      }
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      onCloseEnvSelector();
-      environmentButtonRef.current?.focus();
-    };
-
-    document.addEventListener('pointerdown', handlePointerDown, true);
-    document.addEventListener('keydown', handleKeyDown);
-
-    return () => {
-      window.cancelAnimationFrame(frame);
-      document.removeEventListener('pointerdown', handlePointerDown, true);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [onCloseEnvSelector, showEnvSelector]);
-
   return (
     <div className="viewer-overlay">
       <motion.header
@@ -166,54 +107,6 @@ export default function ViewerControls({
         </div>
       </motion.header>
 
-      <AnimatePresence>
-        {showEnvSelector && (
-          <motion.section
-            id="environment-panel"
-            ref={environmentPanelRef}
-            className="env-selector"
-            aria-label="Lighting environment"
-            initial={{ opacity: 0, y: 12, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.98 }}
-            transition={{ duration: 0.18 }}
-          >
-            <div className="env-selector-header">
-              <div>
-                <span className="env-selector-title">Environment</span>
-                <span className="env-selector-current">{activeEnvironment?.label}</span>
-              </div>
-              <button
-                type="button"
-                className="env-close"
-                onClick={() => {
-                  onCloseEnvSelector();
-                  environmentButtonRef.current?.focus();
-                }}
-              >
-                Close
-              </button>
-            </div>
-
-            <div className="env-options" role="group" aria-label="Environment presets">
-              {envOptions.map((environment) => (
-                <button
-                  type="button"
-                  key={environment.id}
-                  className={`env-option ${envPreset === environment.id ? 'active' : ''}`}
-                  onClick={() => onEnvChange(environment.id)}
-                  aria-pressed={envPreset === environment.id}
-                  style={{ '--env-color': environment.color } as CSSProperties}
-                >
-                  <span className="env-option-dot" aria-hidden="true" />
-                  {environment.label}
-                </button>
-              ))}
-            </div>
-          </motion.section>
-        )}
-      </AnimatePresence>
-
       <motion.nav
         className="viewer-toolbar"
         aria-label="Viewer controls"
@@ -221,30 +114,6 @@ export default function ViewerControls({
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.45, delay: 0.25 }}
       >
-        <button
-          ref={environmentButtonRef}
-          type="button"
-          className={`ctrl-btn ${showEnvSelector ? 'active' : ''}`}
-          onClick={onToggleEnvSelector}
-          aria-label="Choose lighting environment"
-          aria-expanded={showEnvSelector}
-          aria-controls="environment-panel"
-          aria-keyshortcuts="E"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="5" />
-            <line x1="12" y1="1" x2="12" y2="3" />
-            <line x1="12" y1="21" x2="12" y2="23" />
-            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-            <line x1="1" y1="12" x2="3" y2="12" />
-            <line x1="21" y1="12" x2="23" y2="12" />
-            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
-          </svg>
-          <span className="ctrl-btn-label">Environment · E</span>
-        </button>
-
         <button
           type="button"
           className={`ctrl-btn ${wireframe ? 'active' : ''}`}
@@ -254,11 +123,8 @@ export default function ViewerControls({
           aria-keyshortcuts="W"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-            <line x1="3" y1="9" x2="21" y2="9" />
-            <line x1="3" y1="15" x2="21" y2="15" />
-            <line x1="9" y1="3" x2="9" y2="21" />
-            <line x1="15" y1="3" x2="15" y2="21" />
+            <path d="m12 2.8 8 4.6v9.2l-8 4.6-8-4.6V7.4l8-4.6Z" />
+            <path d="m4.3 7.6 7.7 4.5 7.7-4.5M12 12.1v9" />
           </svg>
           <span className="ctrl-btn-label">Wireframe · W</span>
         </button>
@@ -274,8 +140,10 @@ export default function ViewerControls({
           aria-keyshortcuts="Space"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <polyline points="23 4 23 10 17 10" />
-            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+            <path d="M20.5 8A9 9 0 1 0 21 15" />
+            <path d="M21 3v5h-5" />
+            <path d="m12 7 4 2.2v4.6L12 16l-4-2.2V9.2L12 7Z" />
+            <path d="m8.2 9.3 3.8 2.2 3.8-2.2M12 11.5V16" />
           </svg>
           <span className="ctrl-btn-label">Auto-rotate · Space</span>
         </button>
@@ -288,8 +156,8 @@ export default function ViewerControls({
           aria-keyshortcuts="R"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M1 4v6h6" />
-            <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+            <path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5" />
+            <rect x="8" y="8" width="8" height="8" rx="1.5" />
           </svg>
           <span className="ctrl-btn-label">Fit view · R</span>
         </button>

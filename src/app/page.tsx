@@ -22,12 +22,7 @@ import {
   type LightingSettings,
   type PostProcessingSettings,
 } from '@/lib/sceneSettings';
-import {
-  DEFAULT_MODEL,
-  DEFAULT_MODEL_NAME,
-  ENVIRONMENTS,
-  type EnvironmentPreset,
-} from '@/lib/viewerConfig';
+import { DEFAULT_MODEL, DEFAULT_MODEL_NAME } from '@/lib/viewerConfig';
 
 const Scene = dynamic(() => import('@/components/Scene'), {
   ssr: false,
@@ -46,6 +41,101 @@ interface Notice {
   id: number;
   message: string;
   tone: 'error' | 'info' | 'success';
+}
+
+interface ViewerActivity {
+  id: number;
+  label: string;
+  detail: string;
+  startedAt: number;
+  renderRevision?: number;
+}
+
+const MIN_ACTIVITY_DURATION_MS = 420;
+const ACTIVITY_TIMEOUT_MS = 8000;
+
+const QUALITY_LABELS: Record<PostProcessingSettings['qualityPreset'], string> = {
+  performance: 'Performance',
+  smooth: 'Smooth',
+  cinematic: 'Cinematic',
+  custom: 'Custom',
+};
+
+function describeLightingActivity(
+  current: LightingSettings,
+  next: LightingSettings,
+): Pick<ViewerActivity, 'label' | 'detail'> {
+  if (current.mode !== next.mode) {
+    return {
+      label: `Switching to ${next.mode} lighting`,
+      detail: 'Updating the environment, lights and shadows.',
+    };
+  }
+
+  if (current.sunEnabled !== next.sunEnabled) {
+    return {
+      label: next.sunEnabled ? 'Turning sunlight on' : 'Turning sunlight off',
+      detail: 'Updating direct light and volumetric effects.',
+    };
+  }
+
+  if (
+    current.sunAzimuth !== next.sunAzimuth ||
+    current.sunElevation !== next.sunElevation
+  ) {
+    return {
+      label: 'Moving the sunlight',
+      detail: 'Recalculating light direction and shadows.',
+    };
+  }
+
+  return {
+    label: 'Adjusting the sunlight',
+    detail: 'Updating scene illumination.',
+  };
+}
+
+function describePostProcessingActivity(
+  current: PostProcessingSettings,
+  next: PostProcessingSettings,
+): Pick<ViewerActivity, 'label' | 'detail'> {
+  if (
+    current.qualityPreset !== next.qualityPreset &&
+    next.qualityPreset !== 'custom'
+  ) {
+    return {
+      label: `Applying ${QUALITY_LABELS[next.qualityPreset]} quality`,
+      detail: 'Preparing the real-time rendering pipeline.',
+    };
+  }
+
+  const pipelineChanged =
+    current.enabled !== next.enabled ||
+    current.ssgiEnabled !== next.ssgiEnabled ||
+    current.ssaoEnabled !== next.ssaoEnabled ||
+    current.bloomEnabled !== next.bloomEnabled ||
+    current.volumetricEnabled !== next.volumetricEnabled ||
+    current.antialiasingEnabled !== next.antialiasingEnabled ||
+    current.sharpenEnabled !== next.sharpenEnabled;
+
+  if (pipelineChanged) {
+    return {
+      label: 'Rebuilding visual effects',
+      detail: 'Compiling the updated GPU effect pipeline.',
+    };
+  }
+
+  if (current.exposure !== next.exposure) {
+    return {
+      label: 'Adjusting exposure',
+      detail: 'Updating the final tone-mapped image.',
+    };
+  }
+
+  return {
+    label: 'Tuning visual effects',
+    detail: 'Applying the latest render settings.',
+  };
 }
 
 function isObjectUrl(url: string): boolean {
@@ -71,41 +161,58 @@ function getFullscreenSupportServerSnapshot() {
 function LoadingOverlay({
   isPreparing,
   isModelReady,
+  activity,
 }: {
   isPreparing: boolean;
   isModelReady: boolean;
+  activity: ViewerActivity | null;
 }) {
   const { active, progress } = useProgress();
-  const isVisible = isPreparing || active;
+  const isModelPending = !isModelReady;
+  const isAssetLoading = isPreparing || active || isModelPending;
+  const isVisible = isAssetLoading || activity !== null;
   const percentage = Number.isFinite(progress)
     ? Math.max(0, Math.min(100, Math.round(progress)))
     : 0;
-  const isCompact = isModelReady && !isPreparing;
+  const isFullScreen = isModelPending;
+  const title = isPreparing
+    ? 'Checking model'
+    : active
+      ? 'Loading 3D assets'
+      : isModelPending
+        ? 'Preparing 3D scene'
+      : activity?.label;
+  const detail = isPreparing
+    ? 'Validating the file before it opens.'
+    : active
+      ? `${percentage}% complete`
+      : isModelPending
+        ? 'Loading the model and preparing the renderer.'
+      : activity?.detail;
 
   return (
     <AnimatePresence>
       {isVisible && (
         <motion.div
-          className={`progress-overlay ${isCompact ? 'compact' : ''}`}
+          className={`progress-overlay ${isFullScreen ? '' : 'compact'}`}
           role="status"
           aria-live="polite"
+          aria-atomic="true"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.25 }}
         >
-          {!isCompact && <div className="progress-orbit" aria-hidden="true" />}
+          <div className="progress-orbit" aria-hidden="true" />
           <div className="progress-copy">
-            <strong>{isPreparing ? 'Checking model' : 'Loading 3D assets'}</strong>
-            <span>
-              {isPreparing
-                ? 'Validating the file before it opens.'
-                : `${percentage}% complete`}
-            </span>
+            <strong>{title}</strong>
+            <span>{detail}</span>
           </div>
-          <div className="progress-bar-track" aria-hidden="true">
-            <div className="progress-bar-fill" style={{ width: `${percentage}%` }} />
-          </div>
+          {active && (
+            <div className="progress-bar-track" aria-hidden="true">
+              <div className="progress-bar-fill" style={{ width: `${percentage}%` }} />
+            </div>
+          )}
         </motion.div>
       )}
     </AnimatePresence>
@@ -117,7 +224,6 @@ export default function Home() {
   const [modelVersion, setModelVersion] = useState(0);
   const [fileName, setFileName] = useState(DEFAULT_MODEL_NAME);
   const [fileSize, setFileSize] = useState('7.7 MB · Sample');
-  const [envPreset, setEnvPreset] = useState<EnvironmentPreset>('studio');
   const [lightingSettings, setLightingSettings] = useState<LightingSettings>(
     DEFAULT_LIGHTING_SETTINGS,
   );
@@ -125,7 +231,6 @@ export default function Home() {
     useState<PostProcessingSettings>(DEFAULT_POST_PROCESSING_SETTINGS);
   const [wireframe, setWireframe] = useState(false);
   const [autoRotate, setAutoRotate] = useState(false);
-  const [showEnvSelector, setShowEnvSelector] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isPreparing, setIsPreparing] = useState(false);
   const [isModelReady, setIsModelReady] = useState(false);
@@ -133,6 +238,8 @@ export default function Home() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [resetVersion, setResetVersion] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [renderRevision, setRenderRevision] = useState(0);
+  const [activity, setActivity] = useState<ViewerActivity | null>(null);
   const fullscreenSupported = useSyncExternalStore(
     subscribeToFullscreenSupport,
     getFullscreenSupportSnapshot,
@@ -146,12 +253,81 @@ export default function Home() {
   const validationRequest = useRef(0);
   const objectUrls = useRef(new Set<string>());
   const loadedObjectUrl = useRef<string | null>(null);
+  const activitySequence = useRef(0);
+  const renderRevisionRef = useRef(0);
+  const activityRef = useRef<ViewerActivity | null>(null);
+  const activityTimer = useRef<number | null>(null);
 
   const showNotice = useCallback(
     (message: string, tone: Notice['tone'] = 'info') => {
       setNotice({ id: Date.now(), message, tone });
     },
     [],
+  );
+
+  const startActivity = useCallback(
+    (label: string, detail: string, nextRenderRevision?: number) => {
+      if (activityTimer.current !== null) {
+        window.clearTimeout(activityTimer.current);
+      }
+
+      const nextActivity: ViewerActivity = {
+        id: ++activitySequence.current,
+        label,
+        detail,
+        startedAt: Date.now(),
+        renderRevision: nextRenderRevision,
+      };
+
+      activityRef.current = nextActivity;
+      setActivity(nextActivity);
+      activityTimer.current = window.setTimeout(() => {
+        if (activityRef.current?.id !== nextActivity.id) return;
+        activityRef.current = null;
+        setActivity(null);
+        activityTimer.current = null;
+      }, ACTIVITY_TIMEOUT_MS);
+
+      return nextActivity.id;
+    },
+    [],
+  );
+
+  const finishActivity = useCallback((activityId: number) => {
+    const current = activityRef.current;
+    if (!current || current.id !== activityId) return;
+
+    if (activityTimer.current !== null) {
+      window.clearTimeout(activityTimer.current);
+    }
+
+    const elapsed = Date.now() - current.startedAt;
+    const remaining = Math.max(0, MIN_ACTIVITY_DURATION_MS - elapsed);
+
+    activityTimer.current = window.setTimeout(() => {
+      if (activityRef.current?.id !== activityId) return;
+      activityRef.current = null;
+      setActivity(null);
+      activityTimer.current = null;
+    }, remaining);
+  }, []);
+
+  const beginRenderActivity = useCallback(
+    ({ label, detail }: Pick<ViewerActivity, 'label' | 'detail'>) => {
+      const revision = ++renderRevisionRef.current;
+      startActivity(label, detail, revision);
+      setRenderRevision(revision);
+    },
+    [startActivity],
+  );
+
+  const handleRenderSettled = useCallback(
+    (settledRevision: number) => {
+      const current = activityRef.current;
+      if (current?.renderRevision !== settledRevision) return;
+      finishActivity(current.id);
+    },
+    [finishActivity],
   );
 
   const releaseObjectUrl = useCallback((url: string) => {
@@ -181,10 +357,9 @@ export default function Home() {
         setModelUrl(nextUrl);
         setModelVersion((version) => version + 1);
         setFileName(file.name);
-        setFileSize(formatFileSize(file.size));
-        setLoadError(null);
-        setIsModelReady(false);
-        setShowEnvSelector(false);
+      setFileSize(formatFileSize(file.size));
+      setLoadError(null);
+      setIsModelReady(false);
       } catch (error) {
         if (requestId !== validationRequest.current) return;
         showNotice(
@@ -291,7 +466,6 @@ export default function Home() {
     setFileSize('7.7 MB · Sample');
     setLoadError(null);
     setIsModelReady(false);
-    setShowEnvSelector(false);
   }, []);
 
   const handleRetry = useCallback(() => {
@@ -307,16 +481,24 @@ export default function Home() {
       return;
     }
 
+    const isExiting = document.fullscreenElement === appRef.current;
+    const activityId = startActivity(
+      isExiting ? 'Leaving fullscreen' : 'Entering fullscreen',
+      'Waiting for the browser to update the display.',
+    );
+
     try {
-      if (document.fullscreenElement === appRef.current) {
+      if (isExiting) {
         await document.exitFullscreen();
       } else {
         await appRef.current.requestFullscreen();
       }
     } catch {
       showNotice('The browser blocked fullscreen mode. Try again from the toolbar.', 'error');
+    } finally {
+      finishActivity(activityId);
     }
-  }, [showNotice]);
+  }, [finishActivity, showNotice, startActivity]);
 
   const handleCanvasPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if ((event.target as HTMLElement).tagName === 'CANVAS') {
@@ -328,15 +510,12 @@ export default function Home() {
     setAutoRotate((enabled) => (enabled ? false : enabled));
   }, []);
 
-  const handleEnvironmentError = useCallback(
-    (preset: EnvironmentPreset) => {
-      showNotice(
-        `${ENVIRONMENTS.find((environment) => environment.id === preset)?.label ?? 'That'} environment is unavailable. Using fallback lighting.`,
-        'info',
-      );
-    },
-    [showNotice],
-  );
+  const handleEnvironmentError = useCallback(() => {
+    showNotice(
+      'brown_photostudio_02_4k.hdr could not be loaded. Direct lighting remains active.',
+      'info',
+    );
+  }, [showNotice]);
 
   const handleContextLost = useCallback(() => {
     showNotice('The graphics renderer paused. Waiting for it to recover…', 'error');
@@ -346,52 +525,43 @@ export default function Home() {
     showNotice('The graphics renderer recovered.', 'success');
   }, [showNotice]);
 
-  const handleEnvChange = useCallback((preset: EnvironmentPreset) => {
-    setEnvPreset(preset);
-    setLightingSettings((current) => ({
-      ...current,
-      mode: preset === 'night' ? 'night' : 'day',
-    }));
-    setShowEnvSelector(false);
-  }, []);
-
   const handleLightingSettingsChange = useCallback(
     (settings: LightingSettings) => {
+      beginRenderActivity(describeLightingActivity(lightingSettings, settings));
       setLightingSettings(settings);
-      setEnvPreset((current) => {
-        if (settings.mode === 'night') return 'night';
-        return current === 'night' ? 'studio' : current;
-      });
     },
-    [],
+    [beginRenderActivity, lightingSettings],
   );
 
   const handlePostProcessingSettingsChange = useCallback(
     (settings: PostProcessingSettings) => {
+      beginRenderActivity(
+        describePostProcessingActivity(postProcessingSettings, settings),
+      );
       setPostProcessingSettings(settings);
     },
-    [],
+    [beginRenderActivity, postProcessingSettings],
   );
 
-  const handleToggleEnvSelector = useCallback(() => {
-    setShowEnvSelector((visible) => !visible);
-  }, []);
-
-  const handleCloseEnvSelector = useCallback(() => {
-    setShowEnvSelector(false);
-  }, []);
-
   const handleToggleWireframe = useCallback(() => {
+    beginRenderActivity({
+      label: wireframe ? 'Restoring shaded materials' : 'Applying wireframe view',
+      detail: 'Updating model materials on the GPU.',
+    });
     setWireframe((enabled) => !enabled);
-  }, []);
+  }, [beginRenderActivity, wireframe]);
 
   const handleToggleAutoRotate = useCallback(() => {
     setAutoRotate((enabled) => !enabled);
   }, []);
 
   const handleResetCamera = useCallback(() => {
+    beginRenderActivity({
+      label: 'Fitting the model in view',
+      detail: 'Recalculating the camera position and framing.',
+    });
     setResetVersion((version) => version + 1);
-  }, []);
+  }, [beginRenderActivity]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -431,17 +601,13 @@ export default function Home() {
           event.preventDefault();
           void handleToggleFullscreen();
           break;
-        case 'e':
-          event.preventDefault();
-          setShowEnvSelector((visible) => !visible);
-          break;
         case 'w':
           event.preventDefault();
-          setWireframe((enabled) => !enabled);
+          handleToggleWireframe();
           break;
         case 'r':
           event.preventDefault();
-          setResetVersion((version) => version + 1);
+          handleResetCamera();
           break;
         case ' ':
           event.preventDefault();
@@ -452,7 +618,12 @@ export default function Home() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleToggleFullscreen, openFilePicker]);
+  }, [
+    handleResetCamera,
+    handleToggleFullscreen,
+    handleToggleWireframe,
+    openFilePicker,
+  ]);
 
   useEffect(() => {
     const urls = objectUrls.current;
@@ -465,13 +636,22 @@ export default function Home() {
     };
   }, []);
 
+  useEffect(
+    () => () => {
+      if (activityTimer.current !== null) {
+        window.clearTimeout(activityTimer.current);
+      }
+    },
+    [],
+  );
+
   return (
     <MotionConfig reducedMotion="user">
       <main
         ref={appRef}
         className="app"
         tabIndex={-1}
-        aria-busy={!isModelReady || isPreparing}
+        aria-busy={!isModelReady || isPreparing || activity !== null}
         onPointerDown={handleCanvasPointerDown}
         onDragEnter={handleDragEnter}
         onDragLeave={handleDragLeave}
@@ -526,13 +706,17 @@ export default function Home() {
           )}
         </AnimatePresence>
 
-        <LoadingOverlay isPreparing={isPreparing} isModelReady={isModelReady} />
+        <LoadingOverlay
+          isPreparing={isPreparing}
+          isModelReady={isModelReady}
+          activity={activity}
+        />
 
         <div className="canvas-container">
           <Scene
             modelUrl={modelUrl}
             modelVersion={modelVersion}
-            envPreset={envPreset}
+            renderRevision={renderRevision}
             lightingSettings={lightingSettings}
             postProcessingSettings={postProcessingSettings}
             wireframe={wireframe}
@@ -544,6 +728,7 @@ export default function Home() {
             onInteractionStart={handleInteractionStart}
             onContextLost={handleContextLost}
             onContextRestored={handleContextRestored}
+            onRenderSettled={handleRenderSettled}
           />
         </div>
 
@@ -580,19 +765,13 @@ export default function Home() {
         </AnimatePresence>
 
         <ViewerControls
-          envPreset={envPreset}
-          envOptions={ENVIRONMENTS}
           wireframe={wireframe}
           autoRotate={autoRotate}
-          showEnvSelector={showEnvSelector}
           isFullscreen={isFullscreen}
           fullscreenSupported={fullscreenSupported}
           isDefaultModel={modelUrl === DEFAULT_MODEL}
           isModelReady={isModelReady}
           isPreparing={isPreparing}
-          onEnvChange={handleEnvChange}
-          onToggleEnvSelector={handleToggleEnvSelector}
-          onCloseEnvSelector={handleCloseEnvSelector}
           onToggleWireframe={handleToggleWireframe}
           onToggleAutoRotate={handleToggleAutoRotate}
           onResetCamera={handleResetCamera}
@@ -606,6 +785,7 @@ export default function Home() {
         <RenderingControls
           lighting={lightingSettings}
           postProcessing={postProcessingSettings}
+          isApplying={activity?.renderRevision !== undefined}
           onLightingChange={handleLightingSettingsChange}
           onPostProcessingChange={handlePostProcessingSettingsChange}
         />

@@ -25,15 +25,14 @@ import type {
   LightingSettings,
   PostProcessingSettings,
 } from '@/lib/sceneSettings';
-import type { EnvironmentPreset } from '@/lib/viewerConfig';
-import { ENVIRONMENT_RENDERING_CONFIG } from '@/lib/renderingConfig';
+import { VIEWER_ENVIRONMENT } from '@/lib/renderingConfig';
 import ModelViewer, { type ModelBounds } from './ModelViewer';
 import PostProcessing from './PostProcessing';
 
 interface SceneProps {
   modelUrl: string;
   modelVersion: number;
-  envPreset: EnvironmentPreset;
+  renderRevision: number;
   lightingSettings: LightingSettings;
   postProcessingSettings: PostProcessingSettings;
   wireframe: boolean;
@@ -41,10 +40,11 @@ interface SceneProps {
   resetVersion: number;
   onModelReady: (url: string) => void;
   onModelError: (url: string) => void;
-  onEnvironmentError: (preset: EnvironmentPreset) => void;
+  onEnvironmentError: () => void;
   onInteractionStart: () => void;
   onContextLost: () => void;
   onContextRestored: () => void;
+  onRenderSettled: (revision: number) => void;
 }
 
 interface AssetBoundaryProps {
@@ -218,14 +218,14 @@ function LightingRig({
   return (
     <>
       <ambientLight
-        intensity={isNight ? 0.045 : 0.1}
-        color={isNight ? '#7184b8' : '#dbeafe'}
+        intensity={isNight ? 0.055 : 0.1}
+        color={isNight ? '#b8c6dc' : '#fff7ea'}
       />
       <hemisphereLight
         args={[
-          isNight ? '#7c8fc2' : '#eef6ff',
-          isNight ? '#050711' : '#111827',
-          isNight ? 0.14 : 0.32,
+          isNight ? '#aebed8' : '#eef7ff',
+          isNight ? '#0b1019' : '#b8a58d',
+          isNight ? 0.13 : 0.28,
         ]}
       />
 
@@ -236,10 +236,10 @@ function LightingRig({
         position={sunPosition}
         intensity={
           settings.sunEnabled
-            ? settings.sunIntensity * (isNight ? 0.35 : 1)
+            ? settings.sunIntensity * (isNight ? 0.22 : 1)
             : 0
         }
-        color={isNight ? '#90c0df' : '#fedd3c'}
+        color={isNight ? '#c5d7e3' : '#fff0cf'}
         castShadow={settings.sunEnabled}
         shadow-intensity={1}
         shadow-mapSize-width={SHOWROOM_SUN_SHADOW_SIZE}
@@ -261,8 +261,8 @@ function LightingRig({
           centerY + radius * 0.85,
           centerZ - radius * 1.35,
         ]}
-        intensity={isNight ? 0.18 : 0.5}
-        color={isNight ? '#8496d8' : '#bfdbfe'}
+        intensity={isNight ? 0.16 : 0.22}
+        color={isNight ? '#aebedb' : '#d9edff'}
       />
 
       <directionalLight
@@ -272,8 +272,8 @@ function LightingRig({
           centerY + radius * 0.45,
           centerZ - radius * 2,
         ]}
-        intensity={isNight ? 0.14 : 0.32}
-        color={isNight ? '#a5b4fc' : '#f8fafc'}
+        intensity={isNight ? 0.1 : 0.14}
+        color={isNight ? '#9baed0' : '#fffaf2'}
       />
 
       <primitive object={target} />
@@ -291,10 +291,32 @@ function RendererSettings({ exposure }: { exposure: number }) {
   return null;
 }
 
+function RenderSettler({
+  revision,
+  onSettled,
+}: {
+  revision: number;
+  onSettled: (revision: number) => void;
+}) {
+  const lastSettledRevision = useRef(revision);
+
+  useFrame(() => {
+    if (revision === lastSettledRevision.current) return;
+
+    lastSettledRevision.current = revision;
+    const settledRevision = revision;
+
+    // Notify outside the render loop so React state work never interrupts a frame.
+    queueMicrotask(() => onSettled(settledRevision));
+  });
+
+  return null;
+}
+
 function SceneContent({
   modelUrl,
   modelVersion,
-  envPreset,
+  renderRevision,
   lightingSettings,
   postProcessingSettings,
   wireframe,
@@ -306,10 +328,15 @@ function SceneContent({
   onInteractionStart,
   onContextLost,
   onContextRestored,
+  onRenderSettled,
 }: SceneProps) {
   const [modelBounds, setModelBounds] = useState(DEFAULT_MODEL_BOUNDS);
   const [sunLight, setSunLight] = useState<THREE.DirectionalLight | null>(null);
-  const environment = ENVIRONMENT_RENDERING_CONFIG[envPreset];
+  const environment = VIEWER_ENVIRONMENT;
+  const isNight = lightingSettings.mode === 'night';
+  const environmentIntensity = isNight
+    ? environment.nightIntensity
+    : environment.dayIntensity;
   const handleBoundsChange = useCallback((bounds: ModelBounds) => {
     setModelBounds(bounds);
   }, []);
@@ -328,14 +355,14 @@ function SceneContent({
       <RendererSettings exposure={postProcessingSettings.exposure} />
 
       <AssetBoundary
-        key={envPreset}
-        onError={() => onEnvironmentError(envPreset)}
+        key={environment.file}
+        onError={onEnvironmentError}
       >
         <Suspense fallback={null}>
           <Environment
             files={environment.file}
             background={false}
-            environmentIntensity={environment.intensity}
+            environmentIntensity={environmentIntensity}
             environmentRotation={environment.rotation}
           />
         </Suspense>
@@ -382,6 +409,7 @@ function SceneContent({
         modelRadius={modelBounds.radius}
         sunLight={sunLight}
       />
+      <RenderSettler revision={renderRevision} onSettled={onRenderSettled} />
       <Preload all />
     </>
   );
@@ -410,7 +438,10 @@ export default function Scene(props: SceneProps) {
         gl.shadowMap.type = THREE.PCFSoftShadowMap;
       }}
     >
-      <color attach="background" args={['#07090d']} />
+      <color
+        attach="background"
+        args={[props.lightingSettings.mode === 'night' ? '#04060a' : '#11151a']}
+      />
       <SceneContent {...props} />
     </Canvas>
   );
