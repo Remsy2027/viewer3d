@@ -1,36 +1,49 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Viewport
 
-## Getting Started
+Viewport is a responsive, browser-based glTF 2.0 model viewer built with Next.js, React Three Fiber, Drei, and Three.js. Models selected from disk stay in the browser and are never uploaded to a server.
 
-First, run the development server:
+## Features
+
+- GLB and self-contained JSON glTF validation before rendering
+- Local Draco decoder assets with no decoder CDN dependency
+- Automatic camera fitting, orbit/pan/zoom controls, and animation playback
+- Environment presets, wireframe mode, fullscreen mode, and keyboard shortcuts
+- Safe recovery for invalid models, failed environments, and WebGL context loss
+- Responsive touch controls, reduced-motion support, and accessible control labels
+
+## Local development
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `http://localhost:3000`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Production
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Copy `.env.example` to `.env.local` and set `NEXT_PUBLIC_SITE_URL` to the final public origin. This is used only to generate absolute social-preview URLs.
 
-## Learn More
+```bash
+npm run lint
+npm run build
+npm run start
+```
 
-To learn more about Next.js, take a look at the following resources:
+## Supported files
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- `.glb`: glTF 2.0 binary files up to 200 MB
+- `.gltf`: self-contained glTF 2.0 JSON files up to 25 MB
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+JSON glTF files that reference separate `.bin` or texture files should be exported as a single GLB before opening them in Viewport.
 
-## Deploy on Vercel
+## Keyboard shortcuts
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Key | Action |
+| --- | --- |
+| `U` | Choose a model |
+| `E` | Open environment controls |
+| `W` | Toggle wireframe |
+| `R` | Fit the model in view |
+| `Space` | Toggle auto-rotate |
+| `F` | Toggle fullscreen |
